@@ -2,6 +2,17 @@
    SOLARGUARD ANDAHUAYLAS - JAVASCRIPT
    Sistema de medición y alertas de radiación solar
    ================================================================ */
+// ===== CONFIGURACIÓN FIREBASE =====
+const firebaseConfig = {
+    databaseURL: "https://prueba1-c723d-default-rtdb.firebaseio.com/"
+};
+
+// Inicializar Firebase
+firebase.initializeApp(firebaseConfig);
+const database = firebase.database();
+
+// Variable para saber si hay conexión con Firebase
+let firebaseConnected = false;
 
 // ===== VARIABLES GLOBALES =====
 let uvUpdateInterval;
@@ -69,44 +80,41 @@ function updateUVData() {
 }
 
 // Generar valores UV realistas según la hora del día
+// Generar valores UV - ahora lee de Firebase si está disponible
 function generateRealisticUV() {
+    // Si Firebase está conectado, devolver el valor actual
+    if (firebaseConnected) {
+        return document.getElementById('uvValue')?.textContent || '0.0';
+    }
+    
+    // Si no hay conexión Firebase, usar valores simulados
     const hour = new Date().getHours();
     const minute = new Date().getMinutes();
     let baseUV;
     
     // Simular variación realista según horario de Andahuaylas
     if (hour >= 5 && hour < 7) {
-        // Amanecer: UV bajo
-        baseUV = Math.random() * 2 + 1; // 1-3
+        baseUV = Math.random() * 2 + 1;
     } else if (hour >= 7 && hour < 9) {
-        // Mañana temprana: UV creciente
-        baseUV = Math.random() * 3 + 3; // 3-6
+        baseUV = Math.random() * 3 + 3;
     } else if (hour >= 9 && hour < 11) {
-        // Media mañana: UV alto
-        baseUV = Math.random() * 3 + 6; // 6-9
+        baseUV = Math.random() * 3 + 6;
     } else if (hour >= 11 && hour < 15) {
-        // Mediodía: UV muy alto (pico)
-        baseUV = Math.random() * 2 + 9; // 9-11
+        baseUV = Math.random() * 2 + 9;
     } else if (hour >= 15 && hour < 17) {
-        // Tarde: UV alto
-        baseUV = Math.random() * 3 + 6; // 6-9
+        baseUV = Math.random() * 3 + 6;
     } else if (hour >= 17 && hour < 19) {
-        // Tarde tardía: UV moderado
-        baseUV = Math.random() * 3 + 3; // 3-6
+        baseUV = Math.random() * 3 + 3;
     } else {
-        // Noche: UV muy bajo
-        baseUV = Math.random() * 2 + 0.5; // 0.5-2.5
+        baseUV = Math.random() * 2 + 0.5;
     }
     
-    // Agregar variación por minutos para más realismo
     const minuteVariation = (Math.sin(minute * Math.PI / 30) * 0.5);
     baseUV += minuteVariation;
     
-    // Agregar factor de nubosidad aleatorio
-    const cloudFactor = Math.random() * 0.8 + 0.6; // 0.6-1.4
+    const cloudFactor = Math.random() * 0.8 + 0.6;
     baseUV *= cloudFactor;
     
-    // Asegurar que esté en rango válido
     return Math.max(0, Math.min(15, baseUV)).toFixed(1);
 }
 
@@ -497,6 +505,54 @@ if (typeof window !== 'undefined') {
         getUVRecommendations
     };
 }
+// ===== CONEXIÓN CON FIREBASE =====
+function conectarFirebase() {
+    console.log('🔥 Conectando con Firebase...');
+    
+    // Escuchar cambios en tiempo real desde el ESP32
+    database.ref('/sensores').on('value', (snapshot) => {
+        const datos = snapshot.val();
+        
+        if (datos && datos.uv !== undefined) {
+            firebaseConnected = true;
+            
+            // Actualizar valor UV
+            const uvValue = document.getElementById('uvValue');
+            if (uvValue) {
+                uvValue.textContent = datos.uv.toFixed(1);
+            }
+            
+            // Actualizar timestamp
+            const now = new Date();
+            const lastUpdate = document.getElementById('lastUpdate');
+            if (lastUpdate) {
+                lastUpdate.textContent = formatTimeSpanish(now);
+            }
+            
+            // Actualizar etiqueta y alerta
+            updateUVLabel(parseFloat(datos.uv));
+            updateAlertBadge(parseFloat(datos.uv));
+            
+            console.log('✅ Datos recibidos del ESP32:', datos);
+        }
+    }, (error) => {
+        console.error('❌ Error Firebase:', error);
+        firebaseConnected = false;
+    });
+    
+    // Verificar estado de conexión
+    database.ref('.info/connected').on('value', (snapshot) => {
+        if (snapshot.val() === true) {
+            console.log('✅ Conectado a Firebase en tiempo real');
+        } else {
+            console.log('⚠️ Desconectado - usando datos simulados');
+            firebaseConnected = false;
+        }
+    });
+}
+
+// Iniciar conexión Firebase
+conectarFirebase();
 
 // ===== MENSAJE DE INICIO =====
 console.log(`
@@ -508,4 +564,5 @@ console.log(`
 `);
 
 console.log('💡 Funciones disponibles en window.SolarGuard');
+
 console.log('⌨️ Atajos: Ctrl+U (actualizar UV), Ctrl+H (inicio)');
